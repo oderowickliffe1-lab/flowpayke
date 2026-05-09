@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #10B981;
+  --color-bg: #F9FAFB;
+  --color-card: #ffffff;
+  --color-main: #0F172A;
+  --color-sub: #64748B;
+  --color-border: #E2E8F0;
+  --radius-card: 16px;
+
+  --color-dark-bg: #020617;
+  --color-dark-card: #0F172A;
+  --color-dark-main: #F8FAFC;
+  --color-dark-sub: #94A3B8;
+  --color-dark-border: #1E293B;
+}
+
+.dark {
+  --color-bg: var(--color-dark-bg);
+  --color-card: var(--color-dark-card);
+  --color-main: var(--color-dark-main);
+  --color-sub: var(--color-dark-sub);
+  --color-border: var(--color-dark-border);
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-main);
+  font-family: 'Inter', system-ui, sans-serif;
+  transition: background-color 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer utilities {
+  .label-caps {
+    @apply text-[10px] uppercase tracking-[0.1em] font-black text-sub/80;
+  }
+  .stat-large {
+    @apply text-[32px] font-bold tracking-tight leading-none;
+  }
+  .engineering-grid {
+    background-image: radial-gradient(var(--color-border) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+}
