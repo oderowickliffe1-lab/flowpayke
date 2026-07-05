@@ -66,6 +66,13 @@ export default function App() {
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
+  // Form fields for payment
+  const [senderName, setSenderName] = useState('Wickliffe Odero');
+  const [senderPhone, setSenderPhone] = useState('0722123456');
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('');
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+
   // Modals & User state
   const [isGoogleAuthOpen, setIsGoogleAuthOpen] = useState(false);
   const [isNetworkLogsOpen, setIsNetworkLogsOpen] = useState(false);
@@ -215,16 +222,70 @@ export default function App() {
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [lastTxnId, setLastTxnId] = useState("");
 
-  const handleSend = () => {
-    if (amount <= 0 || !selectedRouteId) return;
+  const handleSend = async () => {
+    // Validate input
+    if (amount <= 0) {
+      setPaymentError('Amount must be greater than 0');
+      return;
+    }
+    if (!selectedRouteId) {
+      setPaymentError('Please select a payment route');
+      return;
+    }
+    if (!recipientName.trim()) {
+      setPaymentError('Recipient name is required');
+      return;
+    }
+    if (!recipientPhone.trim()) {
+      setPaymentError('Recipient phone number is required');
+      return;
+    }
+
     setIsProcessing(true);
-    // Simulate high-speed route optimization and settlement
-    setTimeout(() => {
-      setIsProcessing(false);
-      const txnId = `FP-QN-${Math.floor(Math.random() * 1000000).toString(16).toUpperCase()}`;
-      setLastTxnId(txnId);
+    setPaymentError(null);
+
+    try {
+      const selectedRoute = routes.find(r => r.id === selectedRouteId);
+      const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+      
+      const response = await fetch(apiUrl + '/api/payments/process', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          senderName,
+          senderPhone,
+          recipientName,
+          recipientPhoneOrCode: recipientPhone,
+          amount,
+          currency: 'GBP',
+          selectedRouteId,
+          routeData: selectedRoute,
+          paymentMethod: selectedRoute?.rail === 'MOBILE_MONEY' ? 'MPESA' : 'BANK'
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Payment processing failed');
+      }
+
+      setLastTxnId(data.transactionId);
       setShowSuccessModal(true);
-    }, 2400);
+      
+      // Reset form
+      setRecipientName('');
+      setRecipientPhone('');
+      setAmount(1000);
+      setSelectedRouteId(null);
+    } catch (error: any) {
+      setPaymentError(error.message || 'An error occurred while processing your payment');
+      console.error('Payment error:', error);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   return (
@@ -496,6 +557,43 @@ export default function App() {
               >
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
                 <div className="lg:col-span-8 space-y-6">
+                  {/* Recipient & Sender Information */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-border dark:border-dark-border shadow-sm">
+                      <label className="text-[9px] font-black uppercase tracking-[0.2em] text-sub block mb-3">Recipient Name</label>
+                      <input 
+                        type="text" 
+                        value={recipientName}
+                        onChange={(e) => setRecipientName(e.target.value)}
+                        placeholder="John Doe"
+                        className="w-full bg-transparent border border-border dark:border-dark-border rounded-lg px-3 py-2 text-sm font-medium text-main placeholder-sub outline-none focus:ring-2 focus:ring-primary/50"
+                      />
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-border dark:border-dark-border shadow-sm">
+                      <label className="text-[9px] font-black uppercase tracking-[0.2em] text-sub block mb-3">Phone / Account</label>
+                      <input 
+                        type="text" 
+                        value={recipientPhone}
+                        onChange={(e) => setRecipientPhone(e.target.value)}
+                        placeholder="0720123456 or account number"
+                        className="w-full bg-transparent border border-border dark:border-dark-border rounded-lg px-3 py-2 text-sm font-medium text-main placeholder-sub outline-none focus:ring-2 focus:ring-primary/50"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Payment Error Display */}
+                  {paymentError && (
+                    <motion.div 
+                      initial={{ opacity: 0, y: -10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="p-4 bg-red-500/10 border border-red-500/20 rounded-2xl flex items-start gap-3"
+                    >
+                      <div className="w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center shrink-0 text-xs font-black">!</div>
+                      <p className="text-sm text-red-600 dark:text-red-400 font-medium">{paymentError}</p>
+                    </motion.div>
+                  )}
+
+                  {/* Amount & Yield Forecast */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-border dark:border-dark-border shadow-sm">
                       <div className="text-[9px] font-black uppercase tracking-[0.2em] text-sub block mb-4">Capital Input (GBP)</div>
