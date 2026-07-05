@@ -73,7 +73,7 @@ export const RouteCard: React.FC<RouteCardProps> = ({
             Receive
           </p>
           <p className={cn("font-mono text-lg font-semibold tracking-tighter", isSelected ? "text-primary" : "text-main")}>
-            {route.totalReceive.toLocaleString(undefined, { minimumFractionDigits: 2 })} KES
+            {(route?.totalReceive ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} KES
           </p>
         </div>
       </div>
@@ -92,7 +92,7 @@ export const RouteCard: React.FC<RouteCardProps> = ({
         </div>
         <div className="flex justify-between items-center text-sm">
           <span className="label-caps lowercase first-letter:uppercase font-normal">Fee</span>
-          <span className="font-medium text-main">£{route.fee.toFixed(2)}</span>
+          <span className="font-medium text-main">£{(route?.fee ?? 0).toFixed(2)}</span>
         </div>
       </div>
 
