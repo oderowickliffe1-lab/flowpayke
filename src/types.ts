@@ -36,6 +36,22 @@ export interface PaymentRequest {
 export const INTERNATIONAL_TX_CHARGE_PERCENTAGE = 0.005; // 0.5% Regulatory Surcharge
 export const CROSS_BORDER_COMPLIANCE_FEE = 1.50; // Flat fee for AML/KYC screening
 
+export type MpesaTxType = 'SEND_MONEY' | 'PAYBILL' | 'TILL' | 'WITHDRAW' | 'CHECK_BALANCE' | 'AIRTIME' | 'BANK_TRANSFER' | 'BANK_DEPOSIT';
+
+export interface MpesaTransaction {
+  id: string;
+  type: MpesaTxType;
+  recipientName: string;
+  phoneNumberOrCode: string;
+  accountNumber?: string;
+  amount: number;
+  fee: number;
+  timestamp: string;
+  status: 'COMPLETED' | 'PENDING' | 'FAILED';
+  balanceAfter: number;
+  mpesaReceipt: string;
+}
+
 export const CORRIDOR_DATA = {
   "UK-KE": {
     baseRate: 154.5, // GBP to KES

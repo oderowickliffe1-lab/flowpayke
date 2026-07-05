@@ -2,5 +2,7 @@
   "name": "FlowPay",
   "description": "Global money routing platform optimizing cross-border transactions for cost, speed, and reliability.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

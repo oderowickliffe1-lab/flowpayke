@@ -23,11 +23,21 @@ import {
   Star,
   Clock,
   Cpu,
-  Activity
+  Activity,
+  User,
+  LogOut,
+  Sliders,
+  Check
 } from 'lucide-react';
 import { RoutingEngine } from './lib/routing-engine';
-import { CORRIDOR_DATA, CROSS_BORDER_COMPLIANCE_FEE, INTERNATIONAL_TX_CHARGE_PERCENTAGE, PaymentRail, PaymentRequest, RouteOption } from './types';
+import { CORRIDOR_DATA, CROSS_BORDER_COMPLIANCE_FEE, INTERNATIONAL_TX_CHARGE_PERCENTAGE, PaymentRail, PaymentRequest, RouteOption, MpesaTransaction } from './types';
 import { RouteCard } from './components/RouteCard';
+import { SimToolkitModal } from './components/SimToolkitModal';
+import { MpesaSendHub } from './components/MpesaSendHub';
+import { GoogleAuthModal, UserProfile } from './components/GoogleAuthModal';
+import { SettingsView } from './components/SettingsView';
+import { NetworkLogsModal } from './components/NetworkLogsModal';
+import { LiquidityRunModal } from './components/LiquidityRunModal';
 import { cn } from './lib/utils';
 import { 
   AreaChart, 
@@ -48,18 +58,107 @@ const CHART_DATA = [
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'wallet' | 'transfers' | 'mpesa' | 'blueprint' | 'diagnostics' | 'settings'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'wallet' | 'transfers' | 'mpesa' | 'settings'>('dashboard');
   const [isDark, setIsDark] = useState(() => localStorage.getItem('flowpay_theme') === 'dark');
   const [showNotifications, setShowNotifications] = useState(false);
   const [amount, setAmount] = useState<number>(1000);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+
+  // Modals & User state
+  const [isGoogleAuthOpen, setIsGoogleAuthOpen] = useState(false);
+  const [isNetworkLogsOpen, setIsNetworkLogsOpen] = useState(false);
+  const [isLiquidityRunOpen, setIsLiquidityRunOpen] = useState(false);
+  const [availableLiquidityGbp, setAvailableLiquidityGbp] = useState<number>(42900.50);
+
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
+    const saved = localStorage.getItem('flowpay_user');
+    if (saved) return JSON.parse(saved);
+    return {
+      name: 'Wickliffe Odero',
+      email: 'oderowickliffe1@gmail.com',
+      picture: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=250',
+      id: 'google-oderowickliffe1'
+    };
+  });
   const [favorites, setFavorites] = useState<string[]>(() => {
     const saved = localStorage.getItem('flowpay_favs');
     return saved ? JSON.parse(saved) : [];
   });
   
+  const [mpesaBalance, setMpesaBalance] = useState<number>(() => {
+    const saved = localStorage.getItem('flowpay_mpesa_balance');
+    return saved ? JSON.parse(saved) : 148250;
+  });
+
+  const [mpesaTransactions, setMpesaTransactions] = useState<MpesaTransaction[]>(() => {
+    const saved = localStorage.getItem('flowpay_mpesa_txs');
+    if (saved) return JSON.parse(saved);
+    return [
+      {
+        id: 'SJL9821039',
+        type: 'PAYBILL',
+        recipientName: 'KCB Bank Kenya',
+        phoneNumberOrCode: '522522',
+        accountNumber: '1102938491',
+        amount: 15000,
+        fee: 57,
+        timestamp: '05/07/2026 at 10:15 AM',
+        status: 'COMPLETED',
+        balanceAfter: 148250,
+        mpesaReceipt: 'SJL9821039'
+      },
+      {
+        id: 'SJL8492011',
+        type: 'SEND_MONEY',
+        recipientName: 'Peter Njoroge',
+        phoneNumberOrCode: '0722123456',
+        amount: 3500,
+        fee: 25,
+        timestamp: '04/07/2026 at 04:30 PM',
+        status: 'COMPLETED',
+        balanceAfter: 163307,
+        mpesaReceipt: 'SJL8492011'
+      },
+      {
+        id: 'SJL7391028',
+        type: 'TILL',
+        recipientName: 'Java House Kimathi',
+        phoneNumberOrCode: '543210',
+        amount: 1850,
+        fee: 0,
+        timestamp: '03/07/2026 at 01:20 PM',
+        status: 'COMPLETED',
+        balanceAfter: 166832,
+        mpesaReceipt: 'SJL7391028'
+      }
+    ];
+  });
+
+  const [isStkModalOpen, setIsStkModalOpen] = useState(false);
+  const [stkMode, setStkMode] = useState<'STK_PUSH' | 'STK_MENU'>('STK_MENU');
+  const [stkPrefill, setStkPrefill] = useState<any>(undefined);
+
+  const handleOpenStk = (mode: 'STK_PUSH' | 'STK_MENU', prefill?: any) => {
+    setStkMode(mode);
+    setStkPrefill(prefill);
+    setIsStkModalOpen(true);
+  };
+
+  const handleMpesaTxComplete = (tx: MpesaTransaction) => {
+    setMpesaTransactions(prev => [tx, ...prev]);
+    setMpesaBalance(tx.balanceAfter);
+  };
+
+  useEffect(() => {
+    localStorage.setItem('flowpay_mpesa_balance', JSON.stringify(mpesaBalance));
+  }, [mpesaBalance]);
+
+  useEffect(() => {
+    localStorage.setItem('flowpay_mpesa_txs', JSON.stringify(mpesaTransactions));
+  }, [mpesaTransactions]);
+
   const [mpesaNumbers, setMpesaNumbers] = useState(() => {
     const saved = localStorage.getItem('flowpay_mpesa');
     return saved ? JSON.parse(saved) : [{ 
@@ -149,7 +248,7 @@ export default function App() {
               </div>
               <h2 className="text-3xl font-black tracking-tighter text-main mb-2">Rail Synchronized</h2>
               <p className="text-xl font-black tracking-tighter text-primary mb-2">
-                {(routes.find(r => r.id === selectedRouteId)?.totalReceive || 0).toLocaleString()} KES
+                {((routes.find(r => r.id === selectedRouteId)?.totalReceive) ?? 0).toLocaleString()} KES
               </p>
               <p className="text-xs text-sub uppercase font-black tracking-widest mb-6">Transaction Hash: {lastTxnId}</p>
               
@@ -164,7 +263,11 @@ export default function App() {
                 </div>
                 <div className="flex justify-between text-[10px] font-black uppercase tracking-widest text-sub">
                   <span>Intl Regulatory Fee</span>
-                  <span className="text-main font-mono">£ {(amount * INTERNATIONAL_TX_CHARGE_PERCENTAGE).toFixed(2)}</span>
+                  <span className="text-main font-mono">£ {((amount || 0) * INTERNATIONAL_TX_CHARGE_PERCENTAGE).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-[10px] font-black uppercase tracking-widest text-sub">
+                  <span>Compliance Check Fee</span>
+                  <span className="text-main font-mono">£ {CROSS_BORDER_COMPLIANCE_FEE.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-[10px] font-black uppercase tracking-widest text-sub">
                   <span>Yield Finality</span>
@@ -187,29 +290,45 @@ export default function App() {
       <div className="absolute inset-0 engineering-grid opacity-30 pointer-events-none" />
       <div className="absolute inset-0 bg-gradient-to-tr from-bg via-transparent to-primary/5 pointer-events-none" />
 
-      {/* Top Status Bar (Engineering Standard) */}
-      <div className="h-8 bg-white dark:bg-slate-900 border-b border-border dark:border-dark-border flex items-center justify-between px-6 relative z-50 transition-colors">
-        <div className="flex items-center gap-6">
+      {/* Top Status Bar (Clean & Professional) */}
+      <div className="h-10 bg-white dark:bg-slate-900 border-b border-border dark:border-dark-border flex items-center justify-between px-6 relative z-50 transition-colors">
+        <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
-            <div className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" />
-            <span className="text-[9px] font-black uppercase tracking-widest text-primary">System: Optimal</span>
+            <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-500">System Operational</span>
           </div>
-          <div className="hidden sm:flex items-center gap-2 border-l border-border dark:border-dark-border pl-6">
-            <div className="w-1.5 h-1.5 bg-blue-500 rounded-full" />
-            <span className="text-[9px] font-black uppercase tracking-widest text-sub">Global SLA: ACTIVE <span className="text-[7px] opacity-60">(12H MAX)</span></span>
+          <div className="hidden sm:flex items-center gap-2 border-l border-border dark:border-dark-border pl-4">
+            <span className="text-[10px] font-black uppercase tracking-widest text-sub">Safaricom & UK Rails Active</span>
           </div>
         </div>
-        <div className="flex items-center gap-4 text-[8px] font-mono text-sub uppercase tracking-tighter">
-          <span className="hidden md:inline">Quantum_Sync: FX-9928-XA</span>
-          <span className="hidden sm:inline">Latency: <span className="text-main">{isProcessing ? "0.4ms" : "12ms"}</span></span>
-          <span className={cn("transition-colors", isProcessing && "text-primary")}>Buffer: <span className="text-main">99.98%</span></span>
+
+        <div className="flex items-center gap-4">
+          {/* Google Auth User Badge */}
+          <button 
+            onClick={() => setIsGoogleAuthOpen(true)}
+            className="flex items-center gap-2 px-2.5 py-1 bg-gray-50 dark:bg-slate-800 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-full border border-border dark:border-dark-border transition-all text-left"
+          >
+            {currentUser ? (
+              <>
+                <img src={currentUser.avatar || currentUser.picture} alt={currentUser.name} className="w-5 h-5 rounded-full object-cover border border-primary/20" />
+                <span className="text-[11px] font-bold text-main hidden sm:inline">{currentUser.name}</span>
+                <span className="text-[8px] font-black bg-blue-500/10 text-blue-500 px-1.5 py-0.5 rounded-full uppercase tracking-wider">Google</span>
+              </>
+            ) : (
+              <>
+                <User size={13} className="text-sub" />
+                <span className="text-[11px] font-bold text-primary">Sign in with Google</span>
+              </>
+            )}
+          </button>
+
           <div className="h-3 w-px bg-border dark:bg-dark-border" />
-          <span className="text-main">{new Date().toLocaleTimeString()} UTC</span>
+          <span className="text-[10px] font-mono font-bold text-sub">{new Date().toLocaleTimeString()} UTC</span>
         </div>
       </div>
 
-      <div className="flex h-[calc(100vh-32px)] relative z-10 transition-colors">
-        {/* Engineering Architecture Sidebar */}
+      <div className="flex h-[calc(100vh-40px)] relative z-10 transition-colors">
+        {/* Architecture Sidebar */}
         <aside className="w-64 bg-white dark:bg-slate-900 border-r border-border dark:border-dark-border flex flex-col p-6 transition-colors shadow-2xl lg:shadow-none z-40">
           <div className="mb-10 flex items-center gap-3 px-1">
             <div className="w-10 h-10 bg-primary rounded-xl flex items-center justify-center text-white shadow-lg shadow-primary/20">
@@ -217,21 +336,19 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-xl font-black tracking-tighter text-main">FLOWPAY</h1>
-              <p className="text-[9px] font-bold text-sub uppercase tracking-[.2em] -mt-1 leading-none">Quantum Rail</p>
+              <p className="text-[9px] font-bold text-sub uppercase tracking-[.2em] -mt-1 leading-none">Global Remittance</p>
             </div>
           </div>
 
           <nav className="flex-1 space-y-1">
             <NavOption active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={Activity} label="System Dash" />
             <NavOption active={activeTab === 'wallet'} onClick={() => setActiveTab('wallet')} icon={Wallet} label="Capital Assets" />
-            <NavOption active={activeTab === 'transfers'} onClick={() => setActiveTab('transfers')} icon={ArrowRightLeft} label="Neural Routing" />
+            <NavOption active={activeTab === 'transfers'} onClick={() => setActiveTab('transfers')} icon={ArrowRightLeft} label="Payment Routing" />
             <NavOption active={activeTab === 'mpesa'} onClick={() => setActiveTab('mpesa')} icon={Smartphone} label="Mobile Liquidity" />
-            <NavOption active={activeTab === 'blueprint'} onClick={() => setActiveTab('blueprint')} icon={ShieldCheck} label="Protocol TRD" />
-            <NavOption active={activeTab === 'diagnostics'} onClick={() => setActiveTab('diagnostics')} icon={Cpu} label="Sys Diagnostics" />
           </nav>
 
           <div className="pt-6 border-t border-border dark:border-dark-border mt-auto">
-            <NavOption active={activeTab === 'settings'} onClick={() => setActiveTab('settings')} icon={Settings} label="Global Logic" />
+            <NavOption active={activeTab === 'settings'} onClick={() => setActiveTab('settings')} icon={Settings} label="Settings & API Keys" />
           </div>
         </aside>
 
@@ -246,11 +363,8 @@ export default function App() {
               >
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                   <div>
-                    <span className="label-caps inline-flex items-center gap-2 bg-white dark:bg-slate-800 px-3 py-1 rounded-full border border-border dark:border-dark-border mb-4 shadow-sm">
-                      <div className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" />
-                      Infrastructure Monitoring
-                    </span>
                     <h2 className="text-4xl font-black tracking-tighter text-main">Central Operations</h2>
+                    <p className="text-xs text-sub mt-1">Real-time treasury overview and cross-border settlement metrics.</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="relative">
@@ -271,17 +385,23 @@ export default function App() {
                               <span className="text-[10px] font-black uppercase tracking-widest text-sub">Notifications</span>
                               <button onClick={() => setShowNotifications(false)} className="text-[10px] font-black text-primary uppercase">Clear All</button>
                             </div>
-                            <NotificationItem title="Liquidity Injection" desc="£ 5,000.00 added to Pool A from UK Vault." time="2m ago" type="success" />
-                            <NotificationItem title="Network Congestion" desc="Higher latency detected on SWIFT rails." time="1h ago" type="warning" />
+                            <NotificationItem title="Liquidity Injection" desc="£ 5,000.00 added to Safaricom Settlement Float." time="2m ago" type="success" />
+                            <NotificationItem title="STK Push Complete" desc="KES 15,000 processed via Daraja API." time="12m ago" type="success" />
                           </motion.div>
                         )}
                       </AnimatePresence>
                     </div>
-                    <button className="px-5 py-2.5 bg-white dark:bg-slate-800 border border-border dark:border-dark-border rounded-xl text-xs font-bold text-main hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors shadow-sm">
+                    <button 
+                      onClick={() => setIsNetworkLogsOpen(true)}
+                      className="px-5 py-2.5 bg-white dark:bg-slate-800 border border-border dark:border-dark-border rounded-xl text-xs font-bold text-main hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
+                    >
                       Network Logs
                     </button>
-                    <button className="px-6 py-2.5 bg-primary text-white rounded-xl text-xs font-bold shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all">
-                      Liquidity Run
+                    <button 
+                      onClick={() => setIsLiquidityRunOpen(true)}
+                      className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-1.5"
+                    >
+                      <Zap size={14} /> Liquidity Run
                     </button>
                   </div>
                 </div>
@@ -289,7 +409,7 @@ export default function App() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   <StatsCard 
                     label="Available Liquidity" 
-                    value="£ 42,900.50" 
+                    value={`£ ${(availableLiquidityGbp ?? 0).toLocaleString()}`} 
                     subValue="Institutional Pool A"
                     trend="up"
                     icon={TrendingUp} 
@@ -313,7 +433,7 @@ export default function App() {
                 <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md">
                   <div className="flex items-center justify-between mb-8">
                     <div>
-                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-1">Market Telemetry</span>
+                      <div className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-1">Market Telemetry</div>
                       <h3 className="text-2xl font-black tracking-tighter text-main">FX Volatility Index</h3>
                     </div>
                     <div className="flex items-center gap-4">
@@ -378,7 +498,7 @@ export default function App() {
                 <div className="lg:col-span-8 space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-border dark:border-dark-border shadow-sm">
-                      <span className="text-[9px] font-black uppercase tracking-[0.2em] text-sub block mb-4">Capital Input (GBP)</span>
+                      <div className="text-[9px] font-black uppercase tracking-[0.2em] text-sub block mb-4">Capital Input (GBP)</div>
                       <div className="flex items-center gap-3">
                         <span className="text-3xl font-black text-sub">£</span>
                         <input 
@@ -390,10 +510,10 @@ export default function App() {
                       </div>
                     </div>
                     <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-border dark:border-dark-border shadow-sm text-right">
-                      <span className="text-[9px] font-black uppercase tracking-[0.2em] text-sub block mb-4">Yield Forecast (KES)</span>
+                      <div className="text-[9px] font-black uppercase tracking-[0.2em] text-sub block mb-4">Yield Forecast (KES)</div>
                       <div className="flex items-center justify-end gap-3">
                         <span className="text-4xl font-black text-main font-mono tracking-tighter">
-                          {(routes.find(r => r.id === selectedRouteId)?.totalReceive || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                          {((routes.find(r => r.id === selectedRouteId)?.totalReceive) ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                         </span>
                       </div>
                     </div>
@@ -447,7 +567,7 @@ export default function App() {
                             <p className="text-xs font-black text-main font-mono">{route.estimatedTime}</p>
                           </div>
                           <div className="col-span-2 text-center">
-                            <p className="text-xs font-black text-main font-mono">{route.exchangeRate.toFixed(2)}</p>
+                            <p className="text-xs font-black text-main font-mono">{(route?.exchangeRate ?? 0).toFixed(2)}</p>
                             <p className="text-[8px] text-sub font-bold uppercase tracking-tighter">Rate Locked</p>
                           </div>
                           <div className="col-span-3 text-right">
@@ -507,7 +627,7 @@ export default function App() {
                         <div className="flex justify-between items-end border-b border-white/10 pb-6">
                           <div>
                             <p className="text-[10px] font-black uppercase text-blue-200/60 mb-2">Net Proceeds</p>
-                            <p className="text-4xl font-black tracking-tighter">KES {(routes.find(r => r.id === selectedRouteId)?.totalReceive || 0).toLocaleString()}</p>
+                            <p className="text-4xl font-black tracking-tighter">KES {((routes.find(r => r.id === selectedRouteId)?.totalReceive) ?? 0).toLocaleString()}</p>
                           </div>
                         </div>
 
@@ -522,11 +642,11 @@ export default function App() {
                           </div>
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-white/40">
                             <span>Execution Fee</span>
-                            <span className="text-white font-mono">£ {routes.find(r => r.id === selectedRouteId)?.fee.toFixed(2)}</span>
+                            <span className="text-white font-mono">£ {((routes.find(r => r.id === selectedRouteId)?.fee) ?? 0).toFixed(2)}</span>
                           </div>
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-white/40">
                             <span>Intl Regulatory Surcharge</span>
-                            <span className="text-amber-400 font-mono">£ {(amount * INTERNATIONAL_TX_CHARGE_PERCENTAGE).toFixed(2)}</span>
+                            <span className="text-amber-400 font-mono">£ {((amount || 0) * INTERNATIONAL_TX_CHARGE_PERCENTAGE).toFixed(2)}</span>
                           </div>
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-white/40">
                             <span>Compliance Check</span>
@@ -541,7 +661,7 @@ export default function App() {
                         className="w-full bg-primary hover:bg-primary-hover text-white py-5 rounded-2xl font-black uppercase tracking-[0.2em] text-xs shadow-2xl shadow-primary/40 transition-all active:scale-[0.97] disabled:opacity-50 disabled:grayscale group relative overflow-hidden"
                       >
                         <div className="absolute inset-0 bg-white/10 translate-x-full group-hover:translate-x-0 transition-transform duration-500" />
-                        <span className="relative z-10 flex items-center justify-center gap-3">
+                        <div className="relative z-10 flex items-center justify-center gap-3">
                           {isProcessing ? (
                             <>
                               <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -553,14 +673,14 @@ export default function App() {
                               <ArrowRight size={16} strokeWidth={3} />
                             </>
                           )}
-                        </span>
+                        </div>
                       </button>
                     </div>
                   </div>
                   
                   <div className="p-8 bg-white dark:bg-slate-900 border border-border dark:border-dark-border rounded-3xl shadow-sm space-y-6">
                     <div>
-                      <span className="text-[10px] font-black uppercase tracking-widest text-sub block mb-4">Neural Configuration</span>
+                      <div className="text-[10px] font-black uppercase tracking-widest text-sub block mb-4">Neural Configuration</div>
                       <div className="p-4 bg-gray-50 dark:bg-slate-800/50 rounded-2xl border border-border dark:border-dark-border">
                         <p className="text-[9px] font-black text-main uppercase mb-3">Priority Weights</p>
                         <div className="flex gap-1 h-2 mb-4">
@@ -583,7 +703,7 @@ export default function App() {
                 <div className="absolute inset-0 engineering-grid opacity-10 pointer-events-none" />
                 <div className="flex justify-between items-center mb-10 relative z-10">
                   <div>
-                    <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-1">Execution History</span>
+                    <div className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-1">Execution History</div>
                     <h2 className="text-3xl font-black tracking-tighter text-main leading-none">Neural Audit Log</h2>
                   </div>
                   <div className="flex gap-2">
@@ -607,7 +727,7 @@ export default function App() {
               className="grid grid-cols-1 md:grid-cols-2 gap-8"
             >
               <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-xl">
-                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-8">Base Asset Reserves</span>
+                <div className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-8">Base Asset Reserves</div>
                 <div className="space-y-6">
                   <CapitalAsset currency="GBP" amount="12,450.00" label="Primary Liquidity Pool" trend="+0.4%" />
                   <div className="p-px bg-gradient-to-r from-transparent via-border dark:via-dark-border to-transparent my-6" />
@@ -636,417 +756,239 @@ export default function App() {
             <motion.div 
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="grid grid-cols-1 lg:grid-cols-12 gap-8"
+              className="space-y-8"
             >
-              <div className="lg:col-span-8 space-y-6">
-                <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md">
-                  <div className="flex items-center justify-between mb-10">
-                    <div>
-                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-1">Mobile Liquidity Endpoints</span>
-                      <h2 className="text-3xl font-black tracking-tighter text-main leading-none">Registered Rails</h2>
+              {/* M-Pesa Send Hub & Direct STK Workstation */}
+              <MpesaSendHub 
+                mpesaBalance={mpesaBalance}
+                transactions={mpesaTransactions}
+                onOpenStkModal={handleOpenStk}
+                primaryNumber={mpesaNumbers[0]?.number || '+254 712 345 994'}
+                onDirectTransaction={handleMpesaTxComplete}
+              />
+
+              {/* Registered Mobile Endpoints & Infrastructure */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                <div className="lg:col-span-8 space-y-6">
+                  <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md">
+                    <div className="flex items-center justify-between mb-10">
+                      <div>
+                        <div className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-1">Mobile Liquidity Endpoints</div>
+                        <h2 className="text-3xl font-black tracking-tighter text-main leading-none">Registered Mobile Rails</h2>
+                      </div>
+                      <div className="px-3 py-1 bg-green-500/10 text-green-500 text-[10px] font-black rounded-full border border-green-500/20 uppercase tracking-widest flex items-center gap-2">
+                        <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
+                        Active Systems
+                      </div>
                     </div>
-                    <div className="px-3 py-1 bg-green-500/10 text-green-500 text-[10px] font-black rounded-full border border-green-500/20 uppercase tracking-widest flex items-center gap-2">
-                      <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-                      Active Systems
-                    </div>
-                  </div>
-                  
-                  <div className="space-y-6">
-                    {mpesaNumbers.map((item: any) => (
-                      <div 
-                        key={item.id} 
-                        className={cn(
-                          "p-6 rounded-2xl border transition-all relative overflow-hidden group",
-                          item.id === 'primary' ? "bg-primary/5 border-primary/20" : "bg-white dark:bg-slate-900 border-border dark:border-dark-border hover:bg-gray-50 dark:hover:bg-slate-800"
-                        )}
-                      >
-                        <div className="flex items-center justify-between mb-6 relative z-10">
-                          <div className="flex items-center gap-4">
-                            <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center shadow-sm", item.id === 'primary' ? "bg-primary text-white" : "bg-white dark:bg-slate-800 text-sub border border-border dark:border-dark-border")}>
-                              <Smartphone size={24} />
+                    
+                    <div className="space-y-6">
+                      {mpesaNumbers.map((item: any) => (
+                        <div 
+                          key={item.id} 
+                          className={cn(
+                            "p-6 rounded-2xl border transition-all relative overflow-hidden group",
+                            item.id === 'primary' ? "bg-primary/5 border-primary/20" : "bg-white dark:bg-slate-900 border-border dark:border-dark-border hover:bg-gray-50 dark:hover:bg-slate-800"
+                          )}
+                        >
+                          <div className="flex items-center justify-between mb-6 relative z-10">
+                            <div className="flex items-center gap-4">
+                              <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center shadow-sm", item.id === 'primary' ? "bg-primary text-white" : "bg-white dark:bg-slate-800 text-sub border border-border dark:border-dark-border")}>
+                                <Smartphone size={24} />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <p className="text-sm font-black text-main uppercase tracking-tight">{item.label}</p>
+                                  {item.verified && (
+                                    <div className="flex items-center gap-1.5 text-[8px] font-black text-green-500 bg-green-500/10 px-2 py-0.5 rounded-full border border-green-500/20 uppercase tracking-widest">
+                                      <CheckCircle2 size={8} strokeWidth={3} /> Verified
+                                    </div>
+                                  )}
+                                </div>
+                                <p className="text-xs text-sub font-mono tracking-tighter mt-0.5">{item.number}</p>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-[10px] font-black text-sub uppercase tracking-widest mb-1">KYC STATUS</p>
+                              <p className="text-xs font-black text-main uppercase">Tier 2 Enterprise</p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-8 py-5 border-y border-border/50 dark:border-dark-border/50 mb-6 bg-gray-50/50 dark:bg-slate-800/30 -mx-6 px-6">
+                            <div>
+                              <p className="text-[9px] font-black text-sub uppercase tracking-widest mb-1 opacity-60">Unit Limit</p>
+                              <p className="text-sm font-black text-main font-mono">{(item.transactionLimit ?? 150000).toLocaleString()}</p>
                             </div>
                             <div>
-                              <div className="flex items-center gap-2">
-                                <p className="text-sm font-black text-main uppercase tracking-tight">{item.label}</p>
-                                {item.verified && (
-                                  <div className="flex items-center gap-1.5 text-[8px] font-black text-green-500 bg-green-500/10 px-2 py-0.5 rounded-full border border-green-500/20 uppercase tracking-widest">
-                                    <CheckCircle2 size={8} strokeWidth={3} /> Verified
-                                  </div>
-                                )}
-                              </div>
-                              <p className="text-xs text-sub font-mono tracking-tighter mt-0.5">{item.number}</p>
+                              <p className="text-[9px] font-black text-sub uppercase tracking-widest mb-1 opacity-60">24H Ceiling</p>
+                              <p className="text-sm font-black text-main font-mono">{(item.dailyLimit ?? 500000).toLocaleString()}</p>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-[9px] font-black text-sub uppercase tracking-widest mb-1 opacity-60">Monthly Max</p>
+                              <p className="text-sm font-black text-main font-mono">{(item.monthlyLimit ?? 1500000).toLocaleString()}</p>
                             </div>
                           </div>
-                          <div className="text-right">
-                            <p className="text-[10px] font-black text-sub uppercase tracking-widest mb-1">KYC STATUS</p>
-                            <p className="text-xs font-black text-main uppercase">Tier 2 Enterprise</p>
+
+                          <div className="space-y-3">
+                            <div className="flex justify-between items-end">
+                              <p className="text-[9px] font-black text-sub uppercase tracking-widest">Throughput Utilization</p>
+                              <p className="text-[9px] font-black text-main">{item.usage || 0}%</p>
+                            </div>
+                            <div className="h-1.5 w-full bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                              <motion.div 
+                                initial={{ width: 0 }}
+                                animate={{ width: `${item.usage || 0}%` }}
+                                transition={{ duration: 1.5, ease: [0.34, 1.56, 0.64, 1] }}
+                                className={cn(
+                                  "h-full rounded-full transition-all shadow-[0_0_8px_rgba(var(--color-primary),0.5)]",
+                                  (item.usage || 0) > 90 ? "bg-orange-500" : "bg-primary"
+                                )}
+                              />
+                            </div>
                           </div>
                         </div>
+                      ))}
 
-                        <div className="grid grid-cols-3 gap-8 py-5 border-y border-border/50 dark:border-dark-border/50 mb-6 bg-gray-50/50 dark:bg-slate-800/30 -mx-6 px-6">
-                          <div>
-                            <p className="text-[9px] font-black text-sub uppercase tracking-widest mb-1 opacity-60">Unit Limit</p>
-                            <p className="text-sm font-black text-main font-mono">{(item.transactionLimit || 150000).toLocaleString()}</p>
-                          </div>
-                          <div>
-                            <p className="text-[9px] font-black text-sub uppercase tracking-widest mb-1 opacity-60">24H Ceiling</p>
-                            <p className="text-sm font-black text-main font-mono">{(item.dailyLimit || 500000).toLocaleString()}</p>
-                          </div>
-                          <div className="text-right">
-                            <p className="text-[9px] font-black text-sub uppercase tracking-widest mb-1 opacity-60">Monthly Max</p>
-                            <p className="text-sm font-black text-main font-mono">{(item.monthlyLimit || 1500000).toLocaleString()}</p>
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div className="flex justify-between items-end">
-                            <p className="text-[9px] font-black text-sub uppercase tracking-widest">Throughput Utilization</p>
-                            <p className="text-[9px] font-black text-main">{item.usage || 0}%</p>
-                          </div>
-                          <div className="h-1.5 w-full bg-gray-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                            <motion.div 
-                              initial={{ width: 0 }}
-                              animate={{ width: `${item.usage || 0}%` }}
-                              transition={{ duration: 1.5, ease: [0.34, 1.56, 0.64, 1] }}
-                              className={cn(
-                                "h-full rounded-full transition-all shadow-[0_0_8px_rgba(var(--color-primary),0.5)]",
-                                (item.usage || 0) > 90 ? "bg-orange-500" : "bg-primary"
-                              )}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-
-                    {showAddMpesa ? (
-                      <motion.div 
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
-                        className="p-6 bg-primary/5 rounded-2xl border border-primary/20 space-y-4"
-                      >
-                        <p className="text-xs font-bold text-primary uppercase">Link New M-Pesa Number</p>
-                        <input 
-                          type="text" 
-                          placeholder="+254 7XX XXX XXX" 
-                          className="w-full bg-white dark:bg-slate-800 border border-border dark:border-dark-border p-3 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-                          value={newMpesaNumber}
-                          onChange={(e) => setNewMpesaNumber(e.target.value)}
-                        />
-                        <div className="flex gap-2">
-                          <button 
-                            onClick={() => {
-                              if (newMpesaNumber.length > 8) {
-                                setMpesaNumbers([...mpesaNumbers, { 
-                                  id: Date.now().toString(), 
-                                  number: newMpesaNumber, 
-                                  label: 'Secondary Wallet', 
-                                  verified: true,
-                                  dailyLimit: 300000,
-                                  transactionLimit: 150000,
-                                  monthlyLimit: 1000000,
-                                  usage: 0
-                                }]);
-                                setNewMpesaNumber('');
-                                setShowAddMpesa(false);
-                              }
-                            }}
-                            className="bg-primary text-white px-4 py-2 rounded-lg text-xs font-bold shadow-lg shadow-primary/20"
-                          >
-                            Add Number
-                          </button>
-                          <button 
-                            onClick={() => setShowAddMpesa(false)}
-                            className="text-sub px-4 py-2 text-xs font-bold"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </motion.div>
-                    ) : (
-                      <button 
-                        onClick={() => setShowAddMpesa(true)}
-                        className="w-full p-6 border-2 border-dashed border-border dark:border-dark-border rounded-2xl text-sub font-black text-[10px] uppercase tracking-[0.3em] hover:bg-gray-50 dark:hover:bg-slate-800 hover:text-main dark:hover:text-white transition-all flex items-center justify-center gap-3"
-                      >
-                        <Plus size={16} strokeWidth={3} /> Link Secondary Rail
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md">
-                  <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-8">Integrated Systems</span>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-5 bg-slate-950 rounded-2xl text-white shadow-2xl ring-1 ring-white/10 relative overflow-hidden group">
-                      <div className="absolute inset-0 bg-primary/10 opacity-0 group-hover:opacity-100 transition-opacity" />
-                      <div className="flex items-center gap-2 mb-4">
-                        <div className="p-2 bg-white/10 rounded-xl"><Cpu size={16} className="text-primary" /></div>
-                        <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Quantum Bridge</p>
-                      </div>
-                      <p className="text-[11px] text-white/50 mb-6 leading-relaxed">Direct M-Pesa to UK capital highway for real-time settlement logic.</p>
-                      <div className="flex justify-between items-center bg-white/5 p-3 rounded-xl border border-white/10">
-                        <p className="text-[8px] font-black text-white/40 uppercase">State</p>
-                        <p className="text-[8px] font-black text-green-400 uppercase flex items-center gap-2">
-                          <div className="w-1 h-1 bg-green-400 rounded-full animate-pulse" /> Sync Optimal
-                        </p>
-                      </div>
-                    </div>
-                    <div className="p-5 bg-white dark:bg-slate-800/50 rounded-2xl border border-border dark:border-dark-border group hover:border-primary/30 transition-all">
-                      <div className="flex items-center gap-2 mb-4">
-                        <div className="p-2 bg-primary/10 rounded-xl"><Activity size={16} className="text-primary" /></div>
-                        <p className="text-[10px] font-black uppercase tracking-widest text-sub">Predictive Flow AI</p>
-                      </div>
-                      <p className="text-[11px] text-sub mb-6 leading-relaxed">Anticipating network congestion across international payment rails.</p>
-                      <div className="flex justify-between items-center group-hover:bg-primary/5 p-3 rounded-xl transition-all">
-                        <p className="text-[8px] font-black text-sub uppercase">AI Model</p>
-                        <p className="text-[8px] font-black text-main uppercase tracking-widest">SLA-Guard-v4</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="lg:col-span-4 space-y-6">
-                <div className="bg-primary text-white rounded-3xl p-8 shadow-2xl shadow-primary/30 relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full translate-x-16 -translate-y-16 blur-3xl" />
-                  <span className="text-[9px] font-black uppercase tracking-widest opacity-60">Liquidity Guarantee</span>
-                  <h3 className="text-3xl font-black mt-3 tracking-tighter">Instant Payout</h3>
-                  <p className="text-[13px] opacity-70 mt-6 leading-relaxed font-medium">
-                    UK settlements are routed through authorized liquidity pools ensuring &gt;12hr global rail finality for Kenyan freelancers.
-                  </p>
-                  <div className="mt-10 pt-10 border-t border-white/10 flex justify-between items-end">
-                    <div>
-                      <p className="text-[9px] font-black opacity-40 uppercase tracking-widest">Target Latency</p>
-                      <p className="text-2xl font-black font-mono tracking-tighter text-white">~ 1.8 mins</p>
-                    </div>
-                    <Zap className="opacity-40 animate-pulse text-white" size={40} strokeWidth={3} />
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {activeTab === 'blueprint' && (
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.99 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="max-w-4xl space-y-10"
-            >
-              <div className="bg-white dark:bg-slate-900 rounded-3xl p-10 border border-border dark:border-dark-border shadow-2xl relative overflow-hidden">
-                <div className="absolute inset-0 engineering-grid opacity-10 pointer-events-none" />
-                <div className="relative z-10">
-                  <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary block mb-4">Architecture Specification v1.02</span>
-                  <h2 className="text-4xl font-black tracking-tighter text-main mb-8 leading-none">Quantum Rail Protocol</h2>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
-                    <div className="space-y-8">
-                      <div>
-                        <h4 className="text-xs font-black uppercase tracking-widest text-main mb-4 border-l-4 border-primary pl-4">Network Selection</h4>
-                        <p className="text-xs text-sub leading-relaxed">
-                          Hybrid ISO 20022 compliant messaging with Liquidity Nodes for &lt; 60s finality. 
-                          By utilizing pre-funded local nodes via <span className="text-primary font-bold">Airwallex</span> or <span className="text-primary font-bold">Currencycloud</span>, 
-                          the system bypasses the 3-5 day SWIFT window.
-                        </p>
-                      </div>
-                      
-                      <div>
-                        <h4 className="text-xs font-black uppercase tracking-widest text-main mb-4 border-l-4 border-primary pl-4">Local-to-Local Mirror</h4>
-                        <p className="text-xs text-sub leading-relaxed">
-                          Transactions never "cross" the ocean. Ledgers are synchronized in real-time. 
-                          Collecting GBP in a London vault triggers a simultaneous release of KES from a Nairobi liquidity buffer.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="bg-slate-50 dark:bg-slate-800/50 p-8 rounded-2xl border border-border dark:border-dark-border">
-                      <h4 className="text-xs font-black uppercase tracking-widest text-main mb-6">Neural Compliance Logic</h4>
-                      <div className="space-y-4">
-                        <div className="flex items-center gap-4">
-                          <div className="w-8 h-8 rounded-lg bg-green-500/20 text-green-500 flex items-center justify-center text-[10px] font-bold">1</div>
-                          <div>
-                            <p className="text-[10px] font-black text-main uppercase">Identity Sync (Alloy)</p>
-                            <p className="text-[9px] text-sub uppercase">Instant KYC Orchestration</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-4">
-                          <div className="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-500 flex items-center justify-center text-[10px] font-bold">2</div>
-                          <div>
-                            <p className="text-[10px] font-black text-main uppercase">AML Screen (ComplyAdv)</p>
-                            <p className="text-[9px] text-sub uppercase">Real-time PEP/Sanction Scan</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-4">
-                          <div className="w-8 h-8 rounded-lg bg-primary/20 text-primary flex items-center justify-center text-[10px] font-bold">3</div>
-                          <div>
-                            <p className="text-[10px] font-black text-main uppercase">FX Hedge Lock</p>
-                            <p className="text-[9px] text-sub uppercase">15-Min Volatility Guard</p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  
-                  <div className="mt-12 p-10 bg-slate-950 rounded-3xl border border-white/5 relative overflow-hidden group">
-                    <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent opacity-50" />
-                    <h4 className="text-[10px] font-black uppercase tracking-[0.3em] text-blue-200 mb-8 relative z-10">Local-to-Local Physical Engine</h4>
-                    
-                    <div className="flex flex-col md:flex-row items-center justify-between gap-8 relative z-10">
-                      <div className="text-center space-y-4">
-                        <div className="w-20 h-20 bg-white/5 rounded-full border border-white/10 flex flex-col items-center justify-center">
-                          <span className="text-xs font-black">UK</span>
-                          <span className="text-[10px] font-black text-primary">VAULT</span>
-                        </div>
-                        <p className="text-[9px] font-black uppercase text-white/40">Ingress Rail</p>
-                      </div>
-
-                      <div className="flex-1 h-px bg-gradient-to-r from-primary/50 via-primary to-primary/50 relative">
+                      {showAddMpesa ? (
                         <motion.div 
-                          animate={{ x: [0, 200, 0] }}
-                          transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
-                          className="absolute -top-1 w-2 h-2 bg-primary rounded-full shadow-[0_0_10px_#2563eb]"
-                        />
-                        <div className="absolute top-4 left-1/2 -translate-x-1/2 text-center">
-                          <p className="text-[8px] font-black text-primary uppercase whitespace-nowrap">Neural Sync Protocol</p>
-                          <p className="text-[7px] text-white/30 uppercase mt-1">Zero Physical Transfer</p>
-                        </div>
-                      </div>
-
-                      <div className="text-center space-y-4">
-                        <div className="w-20 h-20 bg-white/5 rounded-full border border-white/10 flex flex-col items-center justify-center">
-                          <span className="text-xs font-black">KE</span>
-                          <span className="text-[10px] font-black text-green-500">BUFFER</span>
-                        </div>
-                        <p className="text-[9px] font-black uppercase text-white/40">Egress Rail</p>
-                      </div>
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          className="p-6 bg-primary/5 rounded-2xl border border-primary/20 space-y-4"
+                        >
+                          <p className="text-xs font-bold text-primary uppercase">Link New M-Pesa Number</p>
+                          <input 
+                            type="text" 
+                            placeholder="+254 7XX XXX XXX" 
+                            className="w-full bg-white dark:bg-slate-800 border border-border dark:border-dark-border p-3 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+                            value={newMpesaNumber}
+                            onChange={(e) => setNewMpesaNumber(e.target.value)}
+                          />
+                          <div className="flex gap-2">
+                            <button 
+                              onClick={() => {
+                                if (newMpesaNumber.length > 8) {
+                                  setMpesaNumbers([...mpesaNumbers, { 
+                                    id: Date.now().toString(), 
+                                    number: newMpesaNumber, 
+                                    label: 'Secondary Wallet', 
+                                    verified: true,
+                                    dailyLimit: 300000,
+                                    transactionLimit: 150000,
+                                    monthlyLimit: 1000000,
+                                    usage: 0
+                                  }]);
+                                  setNewMpesaNumber('');
+                                  setShowAddMpesa(false);
+                                }
+                              }}
+                              className="bg-primary text-white px-4 py-2 rounded-lg text-xs font-bold shadow-lg shadow-primary/20"
+                            >
+                              Add Number
+                            </button>
+                            <button 
+                              onClick={() => setShowAddMpesa(false)}
+                              className="text-sub px-4 py-2 text-xs font-bold"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </motion.div>
+                      ) : (
+                        <button 
+                          onClick={() => setShowAddMpesa(true)}
+                          className="w-full p-6 border-2 border-dashed border-border dark:border-dark-border rounded-2xl text-sub font-black text-[10px] uppercase tracking-[0.3em] hover:bg-gray-50 dark:hover:bg-slate-800 hover:text-main dark:hover:text-white transition-all flex items-center justify-center gap-3"
+                        >
+                          <Plus size={16} strokeWidth={3} /> Link Secondary Rail
+                        </button>
+                      )}
                     </div>
-                  </div>
-
-                  <div className="mt-12 p-6 bg-primary/5 rounded-2xl border border-primary/20 flex items-center justify-between">
-                    <div>
-                      <p className="text-[10px] font-black text-primary uppercase tracking-widest">Global Payout Efficiency</p>
-                      <p className="text-xl font-black tracking-tighter text-main mt-1">Target Latency: 1.8 mins Avg.</p>
-                    </div>
-                    <button className="px-6 py-2.5 bg-primary text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-primary/20">
-                      View API Docs
-                    </button>
                   </div>
                 </div>
-              </div>
-            </motion.div>
-          )}
 
-          {activeTab === 'diagnostics' && (
-            <motion.div 
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="max-w-4xl space-y-10"
-            >
-              <div className="bg-white dark:bg-slate-900 rounded-3xl p-10 border border-border dark:border-dark-border shadow-2xl relative overflow-hidden">
-                <div className="absolute inset-0 engineering-grid opacity-10 pointer-events-none" />
-                <div className="relative z-10">
-                  <div className="flex items-center justify-between mb-8">
-                    <div>
-                      <span className="text-[10px] font-black uppercase tracking-[0.3em] text-primary block mb-4">Core Systems Audit</span>
-                      <h2 className="text-4xl font-black tracking-tighter text-main leading-none">Global Diagnostics</h2>
-                    </div>
-                    <div className="flex items-center gap-2 px-4 py-2 bg-green-500/10 text-green-500 rounded-full border border-green-500/20">
-                      <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-                      <span className="text-[9px] font-black uppercase tracking-widest">Live: Operational</span>
-                    </div>
-                  </div>
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-                    <DiagnosticStat label="Latency" value="0.8ms" trend="Optimal" icon={Zap} />
-                    <DiagnosticStat label="Uptime" value="99.99%" trend="Steady" icon={Activity} />
-                    <DiagnosticStat label="Node Health" value="100%" trend="Connected" icon={Cpu} />
-                  </div>
-
-                  <div className="bg-slate-950 rounded-3xl p-8 border border-white/5 space-y-6">
-                    <h4 className="text-[10px] font-black uppercase tracking-[0.3em] text-blue-200/60 mb-2">Protocol Log Stream</h4>
-                    <div className="space-y-4">
-                      <DiagnosticLog title="Quantum Rail Sync" status="operational" details="Mirroring ledgers between London/Nairobi vaults." />
-                      <DiagnosticLog title="Liquidity Pool A" status="operational" details="KES 12.4M buffer verified. Rebalancing initiated." />
-                      <DiagnosticLog title="AML Logic Engine" status="operational" details="Scanning incoming ACH batch. 0 flags detected." />
-                      <DiagnosticLog title="FX Hedge Lock" status="warning" details="Market volatility detected. Locking at 154.5 KES/GBP." />
-                    </div>
-                  </div>
-
-                  <div className="mt-12 flex justify-between items-center">
-                    <p className="text-[9px] text-sub font-medium uppercase tracking-widest">Last scan completed at {new Date().toLocaleTimeString()} UTC</p>
-                    <button className="px-8 py-4 bg-primary text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-xl shadow-primary/20 transition-all hover:scale-105 active:scale-95">
-                      Relaunch System Scan
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {activeTab === 'settings' && (
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.99 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="max-w-4xl space-y-10"
-            >
-              <div>
-                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-2">Protocol Parameters</span>
-                <h2 className="text-4xl font-black tracking-tighter text-main">System Config</h2>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <section className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md space-y-8">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary"><BarChart3 size={20} /></div>
-                    <h3 className="text-xl font-black tracking-tight text-main">Logic Identity</h3>
-                  </div>
-                  <div className="space-y-5">
-                    <ConfigRow label="Freelance Agent ID" value="KTH-8829-X" />
-                    <ConfigRow label="Validation Level" value="Tier 2 (FCA)" />
-                    <div onClick={() => setIsDark(!isDark)} className="group cursor-pointer">
-                      <ConfigRow label="Engine Visual Mode" value={isDark ? "DARK_OPTIC" : "LIGHT_OPTIC"} />
-                    </div>
-                  </div>
-                </section>
-
-                <section className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md space-y-8">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary"><Bell size={20} /></div>
-                    <h3 className="text-xl font-black tracking-tight text-main">Telemetry</h3>
-                  </div>
-                  <div className="space-y-5">
-                    <ConfigRow label="Push Status" value="ACTIVE" />
-                    <ConfigRow label="Log Rotation" value="WEEKLY" />
-                    <ConfigRow label="Volatility Alerts" value="ENABLED" />
-                  </div>
-                </section>
-
-                <section className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md space-y-8 md:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center text-primary"><ShieldCheck size={20} /></div>
-                      <h3 className="text-xl font-black tracking-tight text-main">Security Core</h3>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-6">
-                    <ConfigRow label="Auth Protocol" value="BIOMETRIC_2FA" />
-                    <ConfigRow label="API Status" value="READ_ONLY" />
-                    <ConfigRow label="Vault Timeout" value="600 SEC" />
-                    <ConfigRow label="Hardware Key" value="UNLINKED" />
-                  </div>
-                  <div className="pt-8 border-t border-border dark:border-dark-border flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-                    <p className="text-[11px] text-sub max-w-sm leading-relaxed font-medium">
-                      PURGE_CORE: Purging will permanently delete all local cryptographic keys and cached neural routes. This action is irreversible.
+                <div className="lg:col-span-4 space-y-6">
+                  <div className="bg-primary text-white rounded-3xl p-8 shadow-2xl shadow-primary/30 relative overflow-hidden group">
+                    <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full translate-x-16 -translate-y-16 blur-3xl" />
+                    <span className="text-[9px] font-black uppercase tracking-widest opacity-60">Liquidity Guarantee</span>
+                    <h3 className="text-3xl font-black mt-3 tracking-tighter">Instant Payout</h3>
+                    <p className="text-[13px] opacity-70 mt-6 leading-relaxed font-medium">
+                      UK settlements are routed through authorized liquidity pools ensuring &gt;12hr global rail finality for Kenyan freelancers.
                     </p>
-                    <button className="bg-red-500/10 text-red-500 border border-red-500/20 px-8 py-3 rounded-2xl text-[10px] font-black uppercase tracking-[0.2em] hover:bg-red-500 hover:text-white transition-all shadow-lg shadow-red-500/10">
-                      Purge Core State
-                    </button>
+                    <div className="mt-10 pt-10 border-t border-white/10 flex justify-between items-end">
+                      <div>
+                        <p className="text-[9px] font-black opacity-40 uppercase tracking-widest">Target Latency</p>
+                        <p className="text-2xl font-black font-mono tracking-tighter text-white">~ 1.8 mins</p>
+                      </div>
+                      <Zap className="opacity-40 animate-pulse text-white" size={40} strokeWidth={3} />
+                    </div>
                   </div>
-                </section>
+                </div>
               </div>
             </motion.div>
+          )}
+
+          {/* SETTINGS VIEW */}
+          {activeTab === 'settings' && (
+            <SettingsView 
+              currentUser={currentUser}
+              onOpenGoogleAuth={() => setIsGoogleAuthOpen(true)}
+              onUpdateUser={(updated) => {
+                setCurrentUser(updated);
+                localStorage.setItem('flowpay_user', JSON.stringify(updated));
+              }}
+              isDark={isDark}
+              onToggleTheme={() => setIsDark(!isDark)}
+              primaryMpesaNumber={mpesaNumbers[0]?.number || '+254 712 345 994'}
+            />
           )}
         </div>
       </main>
     </div>
+
+    {/* M-Pesa SIM Toolkit / Daraja Modal */}
+    <SimToolkitModal 
+      isOpen={isStkModalOpen}
+      onClose={() => setIsStkModalOpen(false)}
+      initialMode={stkMode}
+      prefilledTx={stkPrefill}
+      userMpesaNumber={mpesaNumbers[0]?.number || '+254 712 345 994'}
+      mpesaBalance={mpesaBalance}
+      onTransactionComplete={handleMpesaTxComplete}
+    />
+
+    {/* Google Auth Modal */}
+    <GoogleAuthModal 
+      isOpen={isGoogleAuthOpen}
+      onClose={() => setIsGoogleAuthOpen(false)}
+      currentUser={currentUser}
+      onLogin={(user) => {
+        setCurrentUser(user);
+        localStorage.setItem('flowpay_user', JSON.stringify(user));
+      }}
+      onLogout={() => {
+        setCurrentUser(null);
+        localStorage.removeItem('flowpay_user');
+      }}
+      onUpdateUser={(updated) => {
+        setCurrentUser(updated);
+        localStorage.setItem('flowpay_user', JSON.stringify(updated));
+      }}
+    />
+
+    {/* Network Logs Modal */}
+    <NetworkLogsModal 
+      isOpen={isNetworkLogsOpen}
+      onClose={() => setIsNetworkLogsOpen(false)}
+    />
+
+    {/* Liquidity Run Modal */}
+    <LiquidityRunModal 
+      isOpen={isLiquidityRunOpen}
+      onClose={() => setIsLiquidityRunOpen(false)}
+      onRunComplete={(gbp, kes) => {
+        setAvailableLiquidityGbp(prev => prev + gbp);
+        setMpesaBalance(prev => prev + kes);
+      }}
+    />
   </div>
   );
 }
