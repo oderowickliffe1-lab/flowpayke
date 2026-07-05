@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   ArrowUpRight, 
@@ -27,8 +27,10 @@ import {
 } from 'lucide-react';
 import { RoutingEngine } from './lib/routing-engine';
 import { CORRIDOR_DATA, CROSS_BORDER_COMPLIANCE_FEE, INTERNATIONAL_TX_CHARGE_PERCENTAGE, PaymentRail, PaymentRequest, RouteOption } from './types';
-import { RouteCard } from './components/RouteCard';
 import { cn } from './lib/utils';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { registerServiceWorker } from './components/ServiceWorkerRegistration';
+import { fetchFxSnapshot } from './lib/api';
 import { 
   AreaChart, 
   Area, 
@@ -39,22 +41,49 @@ import {
   ResponsiveContainer 
 } from 'recharts';
 
-const CHART_DATA = [
-  { name: 'Jan', rate: 148 },
-  { name: 'Feb', rate: 152 },
-  { name: 'Mar', rate: 151 },
-  { name: 'Apr', rate: 154 },
-  { name: 'May', rate: 154.5 },
+const MarketTelemetryCard = lazy(() => import('./components/MarketTelemetryCard').then((module) => ({ default: module.MarketTelemetryCard })));
+
+const SIM_TOOLKIT_ITEMS = [
+  {
+    id: 'ussd',
+    title: 'USSD Command Builder',
+    description: 'Generate secure SIM toolkit menus for M-Pesa authorization and top-up flows.',
+    status: 'Ready',
+  },
+  {
+    id: 'profiles',
+    title: 'SIM Network Profiles',
+    description: 'Manage network operators, IMSI routing, and local connectivity preferences.',
+    status: 'Active',
+  },
+  {
+    id: 'alerts',
+    title: 'Balance Alert Engine',
+    description: 'Track airtime, data, and mobile wallet thresholds with programmable alerts.',
+    status: 'Live',
+  },
+  {
+    id: 'provisioning',
+    title: 'OTA Provisioning',
+    description: 'Push remote SIM toolkit configuration updates and secure settings over the air.',
+    status: 'Enabled',
+  },
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'wallet' | 'transfers' | 'mpesa' | 'blueprint' | 'diagnostics' | 'settings'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'wallet' | 'transfers' | 'mpesa' | 'sim' | 'blueprint' | 'diagnostics' | 'settings'>('dashboard');
   const [isDark, setIsDark] = useState(() => localStorage.getItem('flowpay_theme') === 'dark');
   const [showNotifications, setShowNotifications] = useState(false);
+  const [amountInput, setAmountInput] = useState('1000');
   const [amount, setAmount] = useState<number>(1000);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isLoadingRoutes, setIsLoadingRoutes] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [fxRate, setFxRate] = useState<number>(154.5);
+  const [fxSource, setFxSource] = useState<string>('fallback');
   const [favorites, setFavorites] = useState<string[]>(() => {
     const saved = localStorage.getItem('flowpay_favs');
     return saved ? JSON.parse(saved) : [];
@@ -91,44 +120,117 @@ export default function App() {
     localStorage.setItem('flowpay_mpesa', JSON.stringify(mpesaNumbers));
   }, [mpesaNumbers]);
 
-  const toggleFavorite = (id: string) => {
-    setFavorites(prev => 
-      prev.includes(id) ? prev.filter(f => f !== id) : [...prev, id]
-    );
-  };
+  useEffect(() => {
+    const handleOnlineStatus = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', handleOnlineStatus);
+    window.addEventListener('offline', handleOnlineStatus);
+    return () => {
+      window.removeEventListener('online', handleOnlineStatus);
+      window.removeEventListener('offline', handleOnlineStatus);
+    };
+  }, []);
 
   useEffect(() => {
-    const req: PaymentRequest = {
-      senderCountry: "UK",
-      receiverCountry: "KE",
-      sourceAmount: amount,
-      sourceCurrency: "GBP",
-      targetCurrency: "KES",
-      routingPriority
+    let isMounted = true;
+    fetchFxSnapshot().then((snapshot) => {
+      if (!isMounted) return;
+      setFxRate(snapshot.rate);
+      setFxSource(snapshot.source);
+    });
+
+    return () => {
+      isMounted = false;
     };
+  }, []);
+
+  useEffect(() => {
+    registerServiceWorker();
+  }, []);
+
+  useEffect(() => {
+    const parsedValue = Number(amountInput);
+    if (amountInput.trim() === '') {
+      setAmount(0);
+      setRouteError('Enter a transfer amount to evaluate routes.');
+      return;
+    }
+
+    if (!Number.isFinite(parsedValue) || parsedValue <= 0) {
+      setAmount(0);
+      setRouteError('Please enter a positive transfer amount.');
+      return;
+    }
+
+    setRouteError(null);
+    setIsLoadingRoutes(true);
+    const debounceTimer = window.setTimeout(() => {
+      setAmount(parsedValue);
+      setIsLoadingRoutes(false);
+    }, 350);
+
+    return () => window.clearTimeout(debounceTimer);
+  }, [amountInput]);
+
+  useEffect(() => {
+    if (amount <= 0) {
+      setRoutes([]);
+      setSelectedRouteId(null);
+      setRouteError('Enter a transfer amount to evaluate routes.');
+      return;
+    }
+
+    const req: PaymentRequest = {
+      senderCountry: 'UK',
+      receiverCountry: 'KE',
+      sourceAmount: amount,
+      sourceCurrency: 'GBP',
+      targetCurrency: 'KES',
+      routingPriority,
+    };
+
     const results = RoutingEngine.getBestRoutes(req);
     setRoutes(results);
-    if (results.length > 0 && (!selectedRouteId || !results.find(r => r.id === selectedRouteId))) {
-      setSelectedRouteId(results.find(r => r.isOptimal)?.id || results[0].id);
+    setIsLoadingRoutes(false);
+
+    if (results.length === 0) {
+      setRouteError('No routing options are available for this corridor right now.');
+      setSelectedRouteId(null);
+      return;
     }
-  }, [amount, routingPriority, selectedRouteId]);
+
+    setRouteError(null);
+    if (!selectedRouteId || !results.find((route) => route.id === selectedRouteId)) {
+      setSelectedRouteId(results.find((route) => route.isOptimal)?.id || results[0].id);
+    }
+  }, [amount, routingPriority]);
+
+  const toggleFavorite = useCallback((id: string) => {
+    setFavorites((prev) =>
+      prev.includes(id) ? prev.filter((favorite) => favorite !== id) : [...prev, id],
+    );
+  }, []);
+
+  const selectedRoute = useMemo(() => routes.find((route) => route.id === selectedRouteId) ?? null, [routes, selectedRouteId]);
+  const projectedReceive = useMemo(() => selectedRoute?.totalReceive ?? 0, [selectedRoute]);
+  const displayRate = useMemo(() => (fxRate ? fxRate.toFixed(2) : '154.50'), [fxRate]);
 
   const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [lastTxnId, setLastTxnId] = useState("");
+  const [lastTxnId, setLastTxnId] = useState('');
 
-  const handleSend = () => {
+  const handleSend = useCallback(() => {
     if (amount <= 0 || !selectedRouteId) return;
     setIsProcessing(true);
-    // Simulate high-speed route optimization and settlement
-    setTimeout(() => {
+    setRouteError(null);
+    window.setTimeout(() => {
       setIsProcessing(false);
       const txnId = `FP-QN-${Math.floor(Math.random() * 1000000).toString(16).toUpperCase()}`;
       setLastTxnId(txnId);
       setShowSuccessModal(true);
     }, 2400);
-  };
+  }, [amount, selectedRouteId]);
 
   return (
+    <ErrorBoundary>
     <div className={cn("min-h-screen bg-bg transition-colors duration-500 overflow-hidden relative selection:bg-primary selection:text-white antialiased", isDark && "dark")}>
       <AnimatePresence>
         {showSuccessModal && (
@@ -226,6 +328,7 @@ export default function App() {
             <NavOption active={activeTab === 'wallet'} onClick={() => setActiveTab('wallet')} icon={Wallet} label="Capital Assets" />
             <NavOption active={activeTab === 'transfers'} onClick={() => setActiveTab('transfers')} icon={ArrowRightLeft} label="Neural Routing" />
             <NavOption active={activeTab === 'mpesa'} onClick={() => setActiveTab('mpesa')} icon={Smartphone} label="Mobile Liquidity" />
+            <NavOption active={activeTab === 'sim'} onClick={() => setActiveTab('sim')} icon={Star} label="SIM Toolkit" />
             <NavOption active={activeTab === 'blueprint'} onClick={() => setActiveTab('blueprint')} icon={ShieldCheck} label="Protocol TRD" />
             <NavOption active={activeTab === 'diagnostics'} onClick={() => setActiveTab('diagnostics')} icon={Cpu} label="Sys Diagnostics" />
           </nav>
@@ -310,61 +413,9 @@ export default function App() {
                   />
                 </div>
 
-                <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md">
-                  <div className="flex items-center justify-between mb-8">
-                    <div>
-                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-1">Market Telemetry</span>
-                      <h3 className="text-2xl font-black tracking-tighter text-main">FX Volatility Index</h3>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-primary" />
-                        <span className="text-[10px] font-black uppercase tracking-widest text-sub">GBP/KES Rate</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="h-[300px] w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={CHART_DATA}>
-                        <defs>
-                          <linearGradient id="colorRate" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="var(--color-primary)" stopOpacity={0.1}/>
-                            <stop offset="95%" stopColor="var(--color-primary)" stopOpacity={0}/>
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" opacity={0.5} />
-                        <XAxis 
-                          dataKey="name" 
-                          axisLine={false} 
-                          tickLine={false} 
-                          tick={{ fontSize: 10, fontWeight: 900, fill: 'var(--color-sub)' }}
-                          dy={10}
-                        />
-                        <YAxis 
-                          hide 
-                          domain={['dataMin - 5', 'dataMax + 5']}
-                        />
-                        <Tooltip 
-                          contentStyle={{ 
-                            backgroundColor: 'white', 
-                            borderColor: 'var(--color-border)',
-                            borderRadius: '12px',
-                            fontSize: '10px',
-                            fontWeight: 900
-                          }}
-                        />
-                        <Area 
-                          type="monotone" 
-                          dataKey="rate" 
-                          stroke="var(--color-primary)" 
-                          strokeWidth={3}
-                          fillOpacity={1} 
-                          fill="url(#colorRate)" 
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
+                <Suspense fallback={<div className="h-[360px] rounded-3xl border border-border dark:border-dark-border bg-white dark:bg-slate-900 p-6 text-sm text-sub">Loading telemetry…</div>}>
+                  <MarketTelemetryCard rate={fxRate} source={fxSource} />
+                </Suspense>
               </motion.div>
             )}
 
@@ -383,19 +434,21 @@ export default function App() {
                         <span className="text-3xl font-black text-sub">£</span>
                         <input 
                           type="number" 
-                          value={amount}
-                          onChange={(e) => setAmount(Number(e.target.value))}
+                          value={amountInput}
+                          onChange={(e) => setAmountInput(e.target.value)}
                           className="bg-transparent border-none text-4xl font-black text-main w-full outline-none p-0 focus:ring-0 font-mono tracking-tighter"
                         />
                       </div>
+                      <p className="mt-3 text-[10px] font-black uppercase tracking-widest text-sub">{isOnline ? 'Live routing synchronized' : 'Offline mode — using cached estimates'}</p>
                     </div>
                     <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-border dark:border-dark-border shadow-sm text-right">
                       <span className="text-[9px] font-black uppercase tracking-[0.2em] text-sub block mb-4">Yield Forecast (KES)</span>
                       <div className="flex items-center justify-end gap-3">
                         <span className="text-4xl font-black text-main font-mono tracking-tighter">
-                          {(routes.find(r => r.id === selectedRouteId)?.totalReceive || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                          {projectedReceive.toLocaleString(undefined, { maximumFractionDigits: 0 })}
                         </span>
                       </div>
+                      {isLoadingRoutes && <p className="mt-2 text-[10px] font-black uppercase tracking-widest text-primary">Optimizing routes…</p>}
                     </div>
                   </div>
 
@@ -409,6 +462,9 @@ export default function App() {
                     </div>
 
                     <div className="divide-y divide-border dark:divide-dark-border">
+                      {routeError && (
+                        <div className="px-6 py-4 text-sm text-amber-600 bg-amber-50 dark:bg-amber-500/10 border-b border-amber-200 dark:border-amber-500/20">{routeError}</div>
+                      )}
                       {routes.map((route) => (
                         <div 
                           key={route.id} 
@@ -486,7 +542,7 @@ export default function App() {
                           {routingPriority === 'speed' ? "Hyper-Speed Engine Logic" : "Neural Route Optimization"}
                         </p>
                         <p className="text-xs text-sub leading-relaxed font-medium">
-                          {routes.find(r => r.id === selectedRouteId)?.rationale}
+                          {selectedRoute?.rationale}
                         </p>
                       </div>
                     </motion.div>
@@ -507,7 +563,7 @@ export default function App() {
                         <div className="flex justify-between items-end border-b border-white/10 pb-6">
                           <div>
                             <p className="text-[10px] font-black uppercase text-blue-200/60 mb-2">Net Proceeds</p>
-                            <p className="text-4xl font-black tracking-tighter">KES {(routes.find(r => r.id === selectedRouteId)?.totalReceive || 0).toLocaleString()}</p>
+                            <p className="text-4xl font-black tracking-tighter">KES {projectedReceive.toLocaleString()}</p>
                           </div>
                         </div>
 
@@ -518,11 +574,11 @@ export default function App() {
                           </div>
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-white/40">
                             <span>Rail Latency</span>
-                            <span className="text-primary font-mono">{routes.find(r => r.id === selectedRouteId)?.estimatedTime}</span>
+                            <span className="text-primary font-mono">{selectedRoute?.estimatedTime}</span>
                           </div>
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-white/40">
                             <span>Execution Fee</span>
-                            <span className="text-white font-mono">£ {routes.find(r => r.id === selectedRouteId)?.fee.toFixed(2)}</span>
+                            <span className="text-white font-mono">£ {selectedRoute?.fee.toFixed(2) ?? '0.00'}</span>
                           </div>
                           <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest text-white/40">
                             <span>Intl Regulatory Surcharge</span>
@@ -774,7 +830,7 @@ export default function App() {
                 </div>
 
                 <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md">
-                  <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-8">Integrated Systems</span>
+                  <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-8">SIM Toolkit Integration</span>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="p-5 bg-slate-950 rounded-2xl text-white shadow-2xl ring-1 ring-white/10 relative overflow-hidden group">
                       <div className="absolute inset-0 bg-primary/10 opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -822,6 +878,63 @@ export default function App() {
                   </div>
                 </div>
               </div>
+            </motion.div>
+          )}
+
+          {activeTab === 'sim' && (
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.99 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="grid grid-cols-1 lg:grid-cols-12 gap-8"
+            >
+              <div className="lg:col-span-8 space-y-6">
+                <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-border dark:border-dark-border shadow-md">
+                  <div className="flex items-center justify-between mb-8">
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-sub block mb-1">SIM Toolkit</span>
+                      <h2 className="text-3xl font-black tracking-tighter text-main leading-none">Mobile Command Center</h2>
+                    </div>
+                    <div className="px-3 py-1 bg-primary/10 text-primary text-[10px] font-black rounded-full uppercase tracking-widest flex items-center gap-2">
+                      <div className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" /> Connected
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {SIM_TOOLKIT_ITEMS.map((item) => (
+                      <div key={item.id} className="p-5 rounded-3xl border border-border dark:border-dark-border bg-slate-50 dark:bg-slate-800 shadow-sm">
+                        <div className="flex items-center justify-between mb-4">
+                          <div>
+                            <p className="text-sm font-black text-main">{item.title}</p>
+                            <p className="text-[10px] uppercase tracking-[0.2em] text-sub mt-2">{item.description}</p>
+                          </div>
+                          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-primary">{item.status}</span>
+                        </div>
+                        <button className="mt-4 w-full bg-primary text-white py-3 rounded-2xl text-[10px] font-black uppercase tracking-[0.3em] hover:bg-primary-hover transition-all">
+                          Launch
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <aside className="lg:col-span-4 space-y-6">
+                <div className="bg-primary text-white rounded-3xl p-8 shadow-2xl shadow-primary/30 relative overflow-hidden group">
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full translate-x-16 -translate-y-16 blur-3xl" />
+                  <span className="text-[9px] font-black uppercase tracking-widest opacity-60">Toolset Overview</span>
+                  <h3 className="text-3xl font-black mt-3 tracking-tighter">SIM Toolkit Ops</h3>
+                  <p className="text-[13px] opacity-70 mt-6 leading-relaxed font-medium">
+                    Use the SIM toolkit to manage M-Pesa command flows, network profiles, and airtime balance alerts from a single control plane.
+                  </p>
+                  <div className="mt-10 pt-10 border-t border-white/10 flex justify-between items-end">
+                    <div>
+                      <p className="text-[9px] font-black opacity-40 uppercase tracking-widest">Supported Network</p>
+                      <p className="text-2xl font-black font-mono tracking-tighter text-white">Safaricom</p>
+                    </div>
+                    <Smartphone className="opacity-40 animate-pulse text-white" size={40} strokeWidth={3} />
+                  </div>
+                </div>
+              </aside>
             </motion.div>
           )}
 
@@ -1048,6 +1161,7 @@ export default function App() {
       </main>
     </div>
   </div>
+    </ErrorBoundary>
   );
 }
 
